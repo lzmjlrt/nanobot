@@ -1,9 +1,15 @@
 import json
+import sys
 
 import pytest
 
 from nanobot.config.errors import ConfigLoadError
-from nanobot.config.loader import load_config, resolve_config_env_vars, save_config
+from nanobot.config.loader import (
+    load_config,
+    load_config_for_setup,
+    resolve_config_env_vars,
+    save_config,
+)
 
 
 def test_load_config_missing_file_uses_defaults(tmp_path) -> None:
@@ -55,6 +61,27 @@ def test_load_config_invalid_json_fails_fast(tmp_path) -> None:
     error = exc_info.value
     assert error.kind == "invalid_json"
     assert "line 1, column 2" in str(error)
+
+
+@pytest.mark.parametrize("load", [load_config, load_config_for_setup])
+def test_load_config_wraps_oversized_integer_literal(tmp_path, load) -> None:
+    config_path = tmp_path / "config.json"
+    config_path.write_text(
+        '{"agents": {"defaults": {"maxTokens": ' + "9" * 5000 + "}}}",
+        encoding="utf-8",
+    )
+    previous_limit = sys.get_int_max_str_digits()
+    try:
+        sys.set_int_max_str_digits(4300)
+        with pytest.raises(ConfigLoadError) as exc_info:
+            load(config_path)
+    finally:
+        sys.set_int_max_str_digits(previous_limit)
+
+    error = exc_info.value
+    assert error.kind == "invalid_json"
+    assert error.path == config_path
+    assert isinstance(error.__cause__, ValueError)
 
 
 def test_load_config_invalid_schema_fails_fast(tmp_path) -> None:
