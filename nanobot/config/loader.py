@@ -46,8 +46,7 @@ def load_config_for_setup(config_path: Path | None = None) -> tuple[Config, bool
 
 def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, bool]:
     try:
-        with path.open(encoding="utf-8") as handle:
-            data = json.load(handle)
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         try:
             config = if_missing()
@@ -70,15 +69,6 @@ def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, 
         config.bind_source_path(path)
         _apply_ssrf_whitelist(config)
         return config, True
-    except json.JSONDecodeError as exc:
-        raise ConfigLoadError(
-            path,
-            kind="invalid_json",
-            summary=(
-                f"JSON syntax error at line {exc.lineno}, column {exc.colno}: "
-                f"{_sentence(exc.msg)}"
-            ),
-        ) from exc
     except UnicodeDecodeError as exc:
         raise ConfigLoadError(
             path,
@@ -91,6 +81,25 @@ def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, 
             path,
             kind="io_error",
             summary=f"Unable to read the file: {_sentence(detail)}",
+        ) from exc
+
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ConfigLoadError(
+            path,
+            kind="invalid_json",
+            summary=(
+                f"JSON syntax error at line {exc.lineno}, column {exc.colno}: "
+                f"{_sentence(exc.msg)}"
+            ),
+        ) from exc
+    except ValueError as exc:
+        # The default JSON decoder uses int() for integer literals.
+        raise ConfigLoadError(
+            path,
+            kind="invalid_json",
+            summary="A JSON integer exceeds Python's digit limit. Shorten the integer value.",
         ) from exc
 
     if not isinstance(data, dict):

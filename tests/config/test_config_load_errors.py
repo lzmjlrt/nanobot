@@ -1,5 +1,4 @@
 import json
-import sys
 
 import pytest
 
@@ -60,28 +59,68 @@ def test_load_config_invalid_json_fails_fast(tmp_path) -> None:
 
     error = exc_info.value
     assert error.kind == "invalid_json"
+    assert error.path == config_path
     assert "line 1, column 2" in str(error)
+    assert isinstance(error.__cause__, json.JSONDecodeError)
 
 
 @pytest.mark.parametrize("load", [load_config, load_config_for_setup])
-def test_load_config_wraps_oversized_integer_literal(tmp_path, load) -> None:
+def test_load_config_wraps_oversized_integer_literal(tmp_path, load, integer_digit_limit) -> None:
     config_path = tmp_path / "config.json"
+    digits = "9" * (integer_digit_limit + 1)
     config_path.write_text(
-        '{"agents": {"defaults": {"maxTokens": ' + "9" * 5000 + "}}}",
+        '{"agents": {"defaults": {"maxTokens": ' + digits + "}}}",
         encoding="utf-8",
     )
-    previous_limit = sys.get_int_max_str_digits()
-    try:
-        sys.set_int_max_str_digits(4300)
-        with pytest.raises(ConfigLoadError) as exc_info:
-            load(config_path)
-    finally:
-        sys.set_int_max_str_digits(previous_limit)
+
+    with pytest.raises(ConfigLoadError) as exc_info:
+        load(config_path)
 
     error = exc_info.value
     assert error.kind == "invalid_json"
     assert error.path == config_path
     assert isinstance(error.__cause__, ValueError)
+    assert "A JSON integer exceeds Python's digit limit" in str(error)
+    assert digits[:16] not in str(error)
+
+
+def test_load_config_accepts_a_long_digit_string(tmp_path, integer_digit_limit) -> None:
+    config_path = tmp_path / "config.json"
+    digits = "9" * (integer_digit_limit + 1)
+    config_path.write_text(
+        json.dumps({"providers": {"openai": {"apiKey": digits}}}),
+        encoding="utf-8",
+    )
+
+    assert load_config(config_path).providers.openai.api_key == digits
+
+
+def test_load_config_reports_non_utf8_as_io_error(tmp_path) -> None:
+    config_path = tmp_path / "config.json"
+    config_path.write_bytes(b'{"providers": {}}\xff')
+
+    with pytest.raises(ConfigLoadError) as exc_info:
+        load_config(config_path)
+
+    error = exc_info.value
+    assert error.kind == "io_error"
+    assert error.path == config_path
+    assert "not valid UTF-8" in str(error)
+    assert isinstance(error.__cause__, UnicodeDecodeError)
+
+
+def test_load_config_reports_unreadable_file_as_io_error(tmp_path) -> None:
+    config_path = tmp_path / "config.json"
+    config_path.mkdir()
+
+    with pytest.raises(ConfigLoadError) as exc_info:
+        load_config(config_path)
+
+    error = exc_info.value
+    assert error.kind == "io_error"
+    assert error.path == config_path
+    assert "Unable to read the file" in str(error)
+    assert isinstance(error.__cause__, OSError)
 
 
 def test_load_config_invalid_schema_fails_fast(tmp_path) -> None:
