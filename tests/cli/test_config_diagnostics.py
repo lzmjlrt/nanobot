@@ -205,6 +205,26 @@ def test_status_reports_json_location_without_traceback(tmp_path) -> None:
     assert "Traceback" not in result.stdout
 
 
+def test_status_reports_oversized_json_integer_without_traceback(
+    tmp_path, integer_digit_limit,
+) -> None:
+    config_path = tmp_path / "config.json"
+    digits = "9" * (integer_digit_limit + 1)
+    config_path.write_text(
+        '{"agents": {"defaults": {"maxTokens": ' + digits + "}}}",
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(app, ["status", "--config", str(config_path)])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "Invalid configuration" in result.output
+    assert "A JSON integer exceeds Python's digit limit" in result.output
+    assert "Traceback" not in result.output
+    assert digits[:16] not in result.output
+
+
 def test_status_reports_field_without_exposing_secret(tmp_path) -> None:
     config_path = tmp_path / "config.json"
     secret = "should-never-appear"

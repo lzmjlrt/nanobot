@@ -13,6 +13,18 @@ import tiktoken
 from loguru import logger
 
 
+@pytest.fixture
+def integer_digit_limit() -> Iterator[int]:
+    """Give integer conversion tests a predictable limit without leaking it."""
+    previous_limit = sys.get_int_max_str_digits()
+    limit = sys.int_info.str_digits_check_threshold
+    sys.set_int_max_str_digits(limit)
+    try:
+        yield limit
+    finally:
+        sys.set_int_max_str_digits(previous_limit)
+
+
 @pytest.fixture(scope="session")
 def byte_encoding() -> tiktoken.Encoding:
     """Exercise the tokenizer API without downloading an upstream vocabulary."""
